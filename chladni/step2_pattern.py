@@ -13,8 +13,8 @@ def frequency_to_pattern(freq):
     elif m > 200 or n > 200:
         print("Frequency too high, use frequency below 20,000Hz")
         return None
-    x = np.linspace(0, 2 * np.pi, 500)
-    y = np.linspace(0, 2 * np.pi, 500)
+    x = np.linspace(0, 2 * np.pi, 512)
+    y = np.linspace(0, 2 * np.pi, 512)
     X, Y = np.meshgrid(x, y)
     Z = np.sin(m * X) * np.sin(n * Y)
     return Z
