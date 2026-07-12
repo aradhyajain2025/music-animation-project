@@ -5,6 +5,8 @@ import matplotlib.pyplot as plt
 import imageio.v2 as imageio
 import os
 import glob
+import imageio_ffmpeg
+import subprocess
 
 os.chdir(r"D:\Music Animation Project\music-animation-project\chladni")
 duration = librosa.get_duration(path=r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3")
@@ -104,8 +106,8 @@ for i in range(num_frames):
         rgb_image[:, :, c] = sand * mixed_color[c]
     plt.imsave(f"frame_{i:04d}.png", rgb_image)
 
-    #if i % 50 == 0:
-        #print(f"Frame {i+1}/{num_frames}: rms={root_mean_square:.4f}")
+    if i % 50 == 0:
+        print(f"Frame {i+1}/{num_frames}")
 
 frame_files = sorted(glob.glob("frame_*.png"))
 with imageio.get_writer("output.mp4", fps=1 / window_size) as writer:
@@ -114,6 +116,18 @@ with imageio.get_writer("output.mp4", fps=1 / window_size) as writer:
         writer.append_data(image)
 
 print("Video saved as output.mp4")
+ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+subprocess.run([
+    ffmpeg_path,
+    "-y",
+    "-i", "output.mp4",
+    "-i", r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3",
+    "-c:v", "copy",
+    "-c:a", "aac",
+    "-shortest",
+    "output_with_audio.mp4"
+])
+print("Final video with audio saved as output_with_audio.mp4")
 print(f"Min RMS: {min(all_rms_values):.4f}")
 print(f"Max RMS: {max(all_rms_values):.4f}")
 print(f"Mean RMS: {np.mean(all_rms_values):.4f}")
