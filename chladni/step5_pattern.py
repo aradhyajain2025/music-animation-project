@@ -13,20 +13,26 @@ num_frames = int(duration / window_size)
 
 all_rms_values = []
 all_percussive_values = []
+all_bandwidth_values = []
 
 y_full, sr_full = librosa.load(r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3")
 y_full_harmonic, y_full_percussive = librosa.effects.hpss(y_full)
 onset_times = librosa.onset.onset_detect(y=y_full_percussive, sr=sr_full, units='time')
+print(f"Total onsets detected: {len(onset_times)}")
+print(f"Song duration: {duration:.1f}s")
+print(f"Total frames: {num_frames}")
+print(f"Average onsets per frame: {len(onset_times)/num_frames:.2f}")
 
 chroma_window = 2.0
 note_names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 note_frequencies = [librosa.note_to_hz(note + '4') for note in note_names]
+decay_factor = 0.32
+previous_ripple_strength = 0.0
 
 for i in range(num_frames):
     t = np.array(onset_times)
     msk = (t >= i * window_size) & (t <= (i + 1) * window_size)
     onset_in_frame = np.any(msk)
-
     y, sr = librosa.load(r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3", offset=i * window_size, duration=window_size)
     y_harmonic, y_percussive = librosa.effects.hpss(y)
 
@@ -60,6 +66,12 @@ for i in range(num_frames):
     percussive_rms_ceiling = 0.1552
     percussive_rms_normalized = min(1.0, percussive_rms / percussive_rms_ceiling)
 
+    if onset_in_frame:
+        ripple_strength = percussive_rms_normalized
+    else:
+        ripple_strength = previous_ripple_strength * decay_factor
+    previous_ripple_strength = ripple_strength
+
     harmonic_squared = np.abs(y_harmonic) ** 2
     mean_magnitude = np.mean(harmonic_squared)
     root_mean_square = np.sqrt(mean_magnitude)
@@ -72,7 +84,15 @@ for i in range(num_frames):
     centroid_min = 500
     centroid_max = 4000
 
-    Z = frequency_to_pattern(note_frequency_bass, note_frequency_treble, rms_normalized, onset_in_frame, percussive_rms_normalized)
+    spectral_bandwidth = librosa.feature.spectral_bandwidth(y=y_harmonic, sr=sr)
+    bandwidth_value = np.mean(spectral_bandwidth)
+    all_bandwidth_values.append(bandwidth_value)
+    bandwidth_ceiling = 3200
+    max_sigma = 3
+    bandwidth_normalized = min(max_sigma, (bandwidth_value / bandwidth_ceiling) * max_sigma)
+    print(f"Frame {i+1}/{num_frames}: rms={root_mean_square:.4f}, onset={onset_in_frame}, ripple_strength={ripple_strength:.4f}")
+
+    Z = frequency_to_pattern(note_frequency_bass, note_frequency_treble, rms_normalized, ripple_strength, bandwidth_normalized)
     sand = 1 - np.abs(Z)
     sand = np.clip(sand, 0, 1)
     cool_color = np.array([0.2, 0.4, 0.9])
@@ -84,8 +104,8 @@ for i in range(num_frames):
         rgb_image[:, :, c] = sand * mixed_color[c]
     plt.imsave(f"frame_{i:04d}.png", rgb_image)
 
-    if i % 50 == 0:
-        print(f"Frame {i+1}/{num_frames}: rms={root_mean_square:.4f}")
+    #if i % 50 == 0:
+        #print(f"Frame {i+1}/{num_frames}: rms={root_mean_square:.4f}")
 
 frame_files = sorted(glob.glob("frame_*.png"))
 with imageio.get_writer("output.mp4", fps=1 / window_size) as writer:
@@ -100,3 +120,6 @@ print(f"Mean RMS: {np.mean(all_rms_values):.4f}")
 print(f"Min Percussive: {min(all_percussive_values):.4f}")
 print(f"Max Percussive: {max(all_percussive_values):.4f}")
 print(f"Mean Percussive: {np.mean(all_percussive_values):.4f}")
+print(f"Min Bandwidth: {min(all_bandwidth_values):.4f}")
+print(f"Max Bandwidth: {max(all_bandwidth_values):.4f}")
+print(f"Mean Bandwidth: {np.mean(all_bandwidth_values):.4f}") 
