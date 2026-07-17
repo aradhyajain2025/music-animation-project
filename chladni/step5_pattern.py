@@ -7,11 +7,16 @@ import os
 import glob
 import imageio_ffmpeg
 import subprocess
+from scipy.ndimage import gaussian_filter
 
 os.chdir(r"D:\Music Animation Project\music-animation-project\chladni")
+for old_file in glob.glob("frame_*.png"):
+    os.remove(old_file)
+
 duration = librosa.get_duration(path=r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3")
 window_size = 0.5
-num_frames = 100
+num_frames = int (duration / window_size)
+sub_frames_per_window = 5
 
 all_rms_values = []
 all_percussive_values = []
@@ -34,6 +39,7 @@ note_frequencies_bass = [librosa.note_to_hz(note + '2') for note in note_names]
 note_frequencies_treble = [librosa.note_to_hz(note + '4') for note in note_names]
 decay_factor = 0.32
 previous_ripple_strength = 0.0
+previous_Z_steady = np.zeros((512, 512))
 
 for i in range(num_frames):
     t = np.array(onset_times)
@@ -64,7 +70,6 @@ for i in range(num_frames):
     note_treble_index = np.argmax(chroma_treble_avg)
     note_frequency_bass = note_frequencies_bass[note_bass_index]
     note_frequency_treble = note_frequencies_treble[note_treble_index]
-    print(f"Frame {i+1}: low={note_frequency_bass:.1f} Hz, high={note_frequency_treble:.1f} Hz")
 
     percussive_squared = y_percussive ** 2
     percussive_mean = np.mean(percussive_squared)
@@ -97,25 +102,33 @@ for i in range(num_frames):
     bandwidth_ceiling = 3200
     max_sigma = 3
     bandwidth_normalized = min(max_sigma, (bandwidth_value / bandwidth_ceiling) * max_sigma)
-    print(f"Frame {i+1}/{num_frames}: rms={root_mean_square:.4f}, onset={onset_in_frame}, ripple_strength={ripple_strength:.4f}")
 
-    Z = frequency_to_pattern(note_frequency_bass, note_frequency_treble, rms_normalized, ripple_strength, bandwidth_normalized)
-    sand = 1 - np.abs(Z)
-    sand = np.clip(sand, 0, 1)
-    cool_color = np.array([0.2, 0.4, 0.9])
-    warm_color = np.array([0.95, 0.5, 0.2])
-    centroid_normalized = min(1.0, max(0.0, (centroid_frequency - centroid_min) / (centroid_max - centroid_min)))
-    mixed_color = (1 - centroid_normalized) * cool_color + centroid_normalized * warm_color #linear interpolation (lerp)
-    rgb_image = np.zeros((512, 512, 3))
-    for c in range(3):
-        rgb_image[:, :, c] = sand * mixed_color[c]
-    plt.imsave(f"frame_{i:04d}.png", rgb_image)
-
+    Z_steady_current, ripple_shape = frequency_to_pattern(note_frequency_bass, note_frequency_treble, rms_normalized)
+    for j in range(sub_frames_per_window):
+        blend_weight = j / (sub_frames_per_window - 1)
+        Z_steady_blended = (1 - blend_weight) * previous_Z_steady + blend_weight * Z_steady_current 
+        Z = Z_steady_blended
+        if ripple_strength > 0:
+            Z = Z + ripple_shape * ripple_strength
+        Z = gaussian_filter(Z, sigma=bandwidth_normalized)
+        sand = 1 - np.abs(Z)
+        sand = np.clip(sand, 0, 1)
+        cool_color = np.array([0.2, 0.4, 0.9])
+        warm_color = np.array([0.95, 0.5, 0.2])
+        centroid_normalized = min(1.0, max(0.0, (centroid_frequency - centroid_min) / (centroid_max - centroid_min)))
+        mixed_color = (1 - centroid_normalized) * cool_color + centroid_normalized * warm_color #linear interpolation (lerp)
+        rgb_image = np.zeros((512, 512, 3))
+        for c in range(3):
+            rgb_image[:, :, c] = sand * mixed_color[c]
+        plt.imsave(f"frame_{i:04d}_{j:04d}.png", rgb_image)
+    previous_Z_steady = Z_steady_current
+    
     if i % 50 == 0:
-        print(f"Frame {i+1}/{num_frames}")
+        print(f"Frame {i+1}/{num_frames}: low={note_frequency_bass:.1f} Hz, high={note_frequency_treble:.1f} Hz, rms={root_mean_square:.4f}, onset={onset_in_frame}, ripple_strength={ripple_strength:.4f}")
+    
 
 frame_files = sorted(glob.glob("frame_*.png"))
-with imageio.get_writer("output.mp4", fps=1 / window_size) as writer:
+with imageio.get_writer("output.mp4", fps = sub_frames_per_window / window_size) as writer:
     for frame_file in frame_files:
         image = imageio.imread(frame_file)
         writer.append_data(image)
