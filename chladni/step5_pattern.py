@@ -11,7 +11,7 @@ import subprocess
 os.chdir(r"D:\Music Animation Project\music-animation-project\chladni")
 duration = librosa.get_duration(path=r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3")
 window_size = 0.5
-num_frames = int(duration / window_size)
+num_frames = 100
 
 all_rms_values = []
 all_percussive_values = []
@@ -27,7 +27,11 @@ print(f"Average onsets per frame: {len(onset_times)/num_frames:.2f}")
 
 chroma_window = 2.0
 note_names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-note_frequencies = [librosa.note_to_hz(note + '4') for note in note_names]
+# Octave choice calibrated to this song's typical bass/treble content (measured earlier).
+# Known limitation: fixed per-song, not adaptive. TODO: auto-detect octave + RMS/bandwidth
+# percentile calibration together, once validated against multiple songs.
+note_frequencies_bass = [librosa.note_to_hz(note + '2') for note in note_names]
+note_frequencies_treble = [librosa.note_to_hz(note + '4') for note in note_names]
 decay_factor = 0.32
 previous_ripple_strength = 0.0
 
@@ -58,8 +62,9 @@ for i in range(num_frames):
     chroma_treble_avg = np.mean(chroma_treble, axis=1)
     note_bass_index = np.argmax(chroma_bass_avg)
     note_treble_index = np.argmax(chroma_treble_avg)
-    note_frequency_bass = note_frequencies[note_bass_index]
-    note_frequency_treble = note_frequencies[note_treble_index]
+    note_frequency_bass = note_frequencies_bass[note_bass_index]
+    note_frequency_treble = note_frequencies_treble[note_treble_index]
+    print(f"Frame {i+1}: low={note_frequency_bass:.1f} Hz, high={note_frequency_treble:.1f} Hz")
 
     percussive_squared = y_percussive ** 2
     percussive_mean = np.mean(percussive_squared)
@@ -100,7 +105,7 @@ for i in range(num_frames):
     cool_color = np.array([0.2, 0.4, 0.9])
     warm_color = np.array([0.95, 0.5, 0.2])
     centroid_normalized = min(1.0, max(0.0, (centroid_frequency - centroid_min) / (centroid_max - centroid_min)))
-    mixed_color = (1 - centroid_normalized) * cool_color + centroid_normalized * warm_color
+    mixed_color = (1 - centroid_normalized) * cool_color + centroid_normalized * warm_color #linear interpolation (lerp)
     rgb_image = np.zeros((512, 512, 3))
     for c in range(3):
         rgb_image[:, :, c] = sand * mixed_color[c]
