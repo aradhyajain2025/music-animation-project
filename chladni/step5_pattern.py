@@ -13,7 +13,7 @@ os.chdir(r"D:\Music Animation Project\music-animation-project\chladni")
 for old_file in glob.glob("frame_*.png"):
     os.remove(old_file)
 
-duration = librosa.get_duration(path=r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3")
+duration = librosa.get_duration(path=r"C:\Users\nehaj\Downloads\James_Blake_-_Limit_To_Your_Love_(mp3.pm).mp3")
 window_size = 0.5
 num_frames = int (duration / window_size)
 sub_frames_per_window = 5
@@ -22,7 +22,7 @@ all_rms_values = []
 all_percussive_values = []
 all_bandwidth_values = []
 
-y_full, sr_full = librosa.load(r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3")
+y_full, sr_full = librosa.load(r"C:\Users\nehaj\Downloads\James_Blake_-_Limit_To_Your_Love_(mp3.pm).mp3")
 y_full_harmonic, y_full_percussive = librosa.effects.hpss(y_full)
 onset_times = librosa.onset.onset_detect(y=y_full_percussive, sr=sr_full, units='time')
 print(f"Total onsets detected: {len(onset_times)}")
@@ -32,11 +32,12 @@ print(f"Average onsets per frame: {len(onset_times)/num_frames:.2f}")
 
 chroma_window = 2.0
 note_names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-# Octave choice calibrated to this song's typical bass/treble content (measured earlier).
-# Known limitation: fixed per-song, not adaptive. TODO: auto-detect octave + RMS/bandwidth
-# percentile calibration together, once validated against multiple songs.
-note_frequencies_bass = [librosa.note_to_hz(note + '2') for note in note_names]
-note_frequencies_treble = [librosa.note_to_hz(note + '4') for note in note_names]
+# Octave is now detected dynamically per-frame from the raw dominant frequency
+# within each bass/treble band; chroma still supplies note identity. This replaces
+# the earlier fixed-octave-2/octave-4 approach, which broke on sub-65Hz-heavy songs
+# (confirmed via James Blake / Lil Uzi Vert testing).
+# Remaining known limitation: RMS/bandwidth/percussive ceilings are still fixed
+# constants calibrated to "About You" — TODO once validated across more songs.
 decay_factor = 0.32
 previous_ripple_strength = 0.0
 previous_Z_steady = np.zeros((512, 512))
@@ -45,7 +46,7 @@ for i in range(num_frames):
     t = np.array(onset_times)
     msk = (t >= i * window_size) & (t <= (i + 1) * window_size)
     onset_in_frame = np.any(msk)
-    y, sr = librosa.load(r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3", offset=i * window_size, duration=window_size)
+    y, sr = librosa.load(r"C:\Users\nehaj\Downloads\James_Blake_-_Limit_To_Your_Love_(mp3.pm).mp3", offset=i * window_size, duration=window_size)
     y_harmonic, y_percussive = librosa.effects.hpss(y)
 
     # Wider, centered window just for chroma (CQT needs more samples to resolve bass notes reliably)
@@ -58,6 +59,8 @@ for i in range(num_frames):
     treble_mask = frequencies_chroma >= 200
     transform_bass = transform_chroma * bass_mask
     transform_treble = transform_chroma * treble_mask
+    mag_bass = np.abs(transform_bass)
+    mag_treble = np.abs(transform_treble)
     y_bass = np.fft.irfft(transform_bass, n=len(y_chroma_harmonic))
     y_treble = np.fft.irfft(transform_treble, n=len(y_chroma_harmonic))
 
@@ -68,8 +71,20 @@ for i in range(num_frames):
     chroma_treble_avg = np.mean(chroma_treble, axis=1)
     note_bass_index = np.argmax(chroma_bass_avg)
     note_treble_index = np.argmax(chroma_treble_avg)
-    note_frequency_bass = note_frequencies_bass[note_bass_index]
-    note_frequency_treble = note_frequencies_treble[note_treble_index]
+
+    dominant_bass_index = np.argmax(mag_bass)
+    dominant_bass_frequency = frequencies_chroma[dominant_bass_index]
+    nearest_note_bass = librosa.hz_to_note(dominant_bass_frequency)
+    detected_octave_bass = nearest_note_bass[-1]
+    resulted_note_bass = note_names[note_bass_index] + detected_octave_bass
+    note_frequency_bass = librosa.note_to_hz(resulted_note_bass)
+
+    dominant_treble_index = np.argmax(mag_treble)
+    dominant_treble_frequency = frequencies_chroma[dominant_treble_index]
+    nearest_note_treble = librosa.hz_to_note(dominant_treble_frequency)
+    detected_octave_treble = nearest_note_treble[-1]
+    resulted_note_treble = note_names[note_treble_index] + detected_octave_treble
+    note_frequency_treble = librosa.note_to_hz(resulted_note_treble)
 
     percussive_squared = y_percussive ** 2
     percussive_mean = np.mean(percussive_squared)
@@ -139,7 +154,7 @@ subprocess.run([
     ffmpeg_path,
     "-y",
     "-i", "output.mp4",
-    "-i", r"C:\Users\nehaj\Downloads\The 1975 - About You (Official).mp3",
+    "-i", r"C:\Users\nehaj\Downloads\James_Blake_-_Limit_To_Your_Love_(mp3.pm).mp3",
     "-c:v", "copy",
     "-c:a", "aac",
     "-shortest",
